@@ -11,7 +11,7 @@ Available options:
 - Or use endcord client-side command `install_extension sparklost/endcord-image-sixel`
 
 ## Configuration
-All extension options are under `[main]` section in endcord config. This extension options are always prefixed with `ext_image_sixel_sixel_`.  
+All extension options are under `[main]` section in endcord config. This extension options are always prefixed with `ext_image_sixel_`.  
 Note that many options can significantly impact RAM and CPU usage.
 
 ### Settings options

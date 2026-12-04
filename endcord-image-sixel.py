@@ -84,7 +84,7 @@ class Extension:
         self.app = app
         self.tui = app.tui
         self.run = True
-        kitty_supported = getattr(self.tui, "kitty_supported", None) or check_kitty()
+        kitty_supported = check_kitty()
         if tui.uses_gtkcurses or not check_sixel() or kitty_supported:
             self.run = False
             if kitty_supported:
