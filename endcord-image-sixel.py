@@ -1,15 +1,17 @@
+import glob
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 
 from endcord import formatter, peripherals, terminal_utils, tui, utils
 
 EXT_NAME = "Image Sixel"
-EXT_VERSION = "0.1.1"
+EXT_VERSION = "0.2.0"
 EXT_ENDCORD_VERSION = "1.6.0"
-EXT_DESCRIPTION = "An extension that adds drawing rounded profile pictures and custom discord emoji in the chat using sixel protocol"
+EXT_DESCRIPTION = "An extension that adds drawing discord emoji, profile pictures and inline images using sixel protocol"
 EXT_SOURCE = "https://github.com/sparklost/endcord-image-sixel"
 
 try:
@@ -17,6 +19,7 @@ try:
 except ImportError:
     assert True, "This extension works only with endcord level MEDIUM or higher"
 
+SIXEL_HEADER = re.compile(rb'(\x1bP0;1;0q"1;1;\d+;)(\d+)((?:#\d+;2;\d+;\d+;\d+)+)')
 IMAGE_SIZES = [16, 20, 22, 24, 28, 32, 40, 44, 48, 56, 60, 64, 80, 96, 100, 128, 160, 240, 254]
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,19 @@ def png_to_sixel(path, width, height, colors, kmeans):
         out.append("-")
     out.append("\033\\")
     return "".join(out).encode()
+
+
+def crop_sixel(data, top, bottom):
+    """Crop sixel bytes to pixel rows from top to bottom"""
+    match = SIXEL_HEADER.match(data)
+    parts = data.split(b"-")
+    bands = [parts[0][match.end():]] + parts[1:-1]
+    first = -(-top // 6)
+    last = len(bands) if bottom is None else min(bottom // 6, len(bands))
+    if last <= first:
+        return None
+    header = match.group(1) + str(6 * (last - first)).encode() + match.group(3)
+    return header + b"-".join(bands[first:last]) + b"-\033\\"
 
 
 class Extension:
@@ -112,6 +128,18 @@ class Extension:
         self.image_size = min(self.pfp_size * self.cell_h, self.pfp_size * 2 * self.cell_w)
         self.image_size = min((x for x in IMAGE_SIZES if x >= self.image_size), default=None)
         self.pfp_cache_path = os.path.expanduser(os.path.join(peripherals.cache_path, "pfp-small"))
+        self.image_cache_path = os.path.expanduser(os.path.join(peripherals.cache_path, "images"))
+
+        # inline images
+        self.enable_inline = self.app.config.get("ext_image_sixel_inline", True) and self.app.config["inline_media"]
+        self.sixel_colors_inline = min(self.app.config.get("ext_image_sixel_inline_colors", 32), 256)
+        self.inline_media_quality = self.app.config["inline_media_quality"]
+        if self.inline_media_quality not in ("lossless", "low", "high"):
+            self.inline_media_quality = "low"
+        if self.enable_inline:
+            self.app.placeholder_images = True
+            self.app.formatter.placeholder_images = self.app.config["inline_media_height"]
+            self.app.inline_media = False
 
         self.chat_map = []
         self.assist_data = []
@@ -120,6 +148,7 @@ class Extension:
         self.sixels_lock = threading.Lock()
         self.pfp_pos_cache = []
         self.emoji_pos_cache = []
+        self.image_pos_cache = {}   # image key: (rel_y, rel_x, h)
         self.assist_pos_cache = []
         self.dirty = set()   # windows that need to be cleared before drawing
         self.keys = {}   # layout of windows when they were last cleared
@@ -223,6 +252,7 @@ class Extension:
         """Clear all windows and trigger drawing of all images"""
         self.pfp_pos_cache = []
         self.emoji_pos_cache = []
+        self.image_pos_cache = {}
         self.assist_pos_cache = []
         self.dirty.update(("chat", "extra"))
         self.update.set()
@@ -241,9 +271,11 @@ class Extension:
         window.refresh()
 
 
-    def draw_sixel(self, key, x, y):
-        """Draw converted image at position"""
+    def draw_sixel(self, key, x, y, top=0, bottom=None):
+        """Draw converted image at position, optionally cropped to pixel rows from top to bottom"""
         data = self.sixels.get(key)
+        if data and (top or bottom is not None):
+            data = crop_sixel(data, top, bottom)
         if not data:
             return
         # \0337 is remember cursor, \0338 is restore cursor, \033[y,x]H is move cursor
@@ -255,23 +287,30 @@ class Extension:
         chat_x = self.tui.win_chat.getbegyx()[1]
         chat_h = self.tui.chat_hw[0]
         subtitle_line = bool(self.tui.win_subtitle_line)
+        last_row = chat_h + self.tui.have_title + subtitle_line - 1
+
+        def draw_cropped(key, x, rel_y, h):
+            """Draw image h rows tall, cropped by rows hidden above and below the chat"""
+            abs_y = chat_h - (rel_y - self.tui.chat_index - self.tui.have_title - subtitle_line + 1)
+            cut_top = max(0, subtitle_line + 1 - abs_y)
+            cut_bottom = max(0, abs_y + h - 1 - last_row)
+            if cut_top + cut_bottom >= h:
+                return
+            bottom = (h - cut_bottom) * self.cell_h if cut_bottom else None
+            self.draw_sixel(key, x, abs_y + cut_top, cut_top * self.cell_h, bottom)
+
         for rel_y, rel_x, key in self.emoji_pos_cache:
             if only and key != only:
                 continue
-            abs_y = chat_h - (rel_y - self.tui.chat_index - self.tui.have_title - subtitle_line + 1)
-            emoji_h = 2 if key[0] == "emoji_large" else 1
-            # sixel cant be cropped, so partially visible large emoji is not drawn
-            if abs_y <= subtitle_line or abs_y + emoji_h - 1 > chat_h + self.tui.have_title + subtitle_line - 1:
+            draw_cropped(key, chat_x + rel_x, rel_y, 2 if key[0] == "emoji_large" else 1)
+        for key, (rel_y, rel_x, h) in self.image_pos_cache.items():
+            if only and key != only:
                 continue
-            self.draw_sixel(key, chat_x + rel_x, abs_y)
+            draw_cropped(key, chat_x + rel_x, rel_y, h)
         for rel_y, key in self.pfp_pos_cache:
             if only and key != only:
                 continue
-            abs_y = chat_h - (rel_y - self.tui.chat_index - self.tui.have_title - subtitle_line + 1)
-            # sixel cant be cropped, so partially visible images are not drawn
-            if abs_y <= subtitle_line or abs_y > chat_h - self.pfp_size + 1 + subtitle_line:
-                continue
-            self.draw_sixel(key, chat_x, abs_y)
+            draw_cropped(key, chat_x, rel_y, self.pfp_size)
 
 
     def draw_assist_images(self, only=None):
@@ -336,6 +375,7 @@ class Extension:
             visible = set()
             new_pfp_pos_cache = []
             new_emoji_pos_cache = []
+            new_image_pos_cache = {}
             new_assist_pos_cache = []
 
             chat_w = self.tui.chat_hw[1]
@@ -375,6 +415,57 @@ class Extension:
                     visible.add(key)
                     new_emoji_pos_cache.append((rel_y, rel_x, key))
 
+                # inline images
+                img_pos = line_map[5][5] if self.enable_inline and line_map[5] else None
+                if img_pos and len(img_pos) == 4:
+                    rel_x, w, embed_idx, h = img_pos
+                    try:
+                        message = self.app.messages[line_map[0]]
+                        embed = message["embeds"][embed_idx]
+                    except IndexError:
+                        continue
+                    message_id = message["id"]
+                    image_id = f"{message_id}_{embed_idx}"
+                    embed_name = embed["name"]
+                    draw = not (embed_name and embed_name.startswith("SPOILER_"))
+                    if not draw:
+                        draw = 1000 + embed_idx in message.get("spoiled", [])
+                    img_h, img_w = embed["hw"]
+                    if not draw or img_h == 0 or img_w == 0:
+                        continue
+                    scale = min(h * self.cell_h / img_h, w * self.cell_w / img_w, 1)
+                    img_w = round(img_w * scale)
+                    img_h = round(img_h * scale)
+                    file_w = img_w
+                    file_h = img_h
+
+                    # reuse larger cached image or delete smaller
+                    for path in glob.glob(os.path.join(self.image_cache_path, f"{image_id}_*")):
+                        try:
+                            filename = os.path.splitext(os.path.basename(path))[0]
+                            _, _, new_w, new_h = filename.split("_")
+                            if int(new_w) >= img_w:
+                                file_w = int(new_w)
+                                file_h = int(new_h)
+                            else:
+                                os.remove(path)
+                            break   # assuming only one can exist
+                        except Exception:
+                            pass
+
+                    img_url = embed["proxy_url"]
+                    img_quality = "lossless" if "//media." in img_url else self.inline_media_quality
+                    if img_url.endswith("&"):
+                        img_url += "="
+                    if "?" not in img_url:
+                        img_url += "?"
+                    img_url = f"{img_url}&format=webp&quality={img_quality}&width={file_w}&height={file_h}"
+                    img_name = f"{image_id}_{file_w}_{file_h}.webp"
+                    key = ("image", image_id)
+                    self.request_image(key, img_url, img_name, img_w, img_h)
+                    visible.add(key)
+                    new_image_pos_cache[key] = (rel_y, rel_x, h)   # topmost line wins
+
             # emoji in extra window with emoji assist
             if self.enable_emoji and self.tui.win_extra_window:
                 h = self.tui.win_extra_window.getmaxyx()[0]
@@ -392,9 +483,10 @@ class Extension:
                     new_assist_pos_cache.append((num, key, extra_w))
 
             # update changed images
-            if new_pfp_pos_cache != self.pfp_pos_cache or new_emoji_pos_cache != self.emoji_pos_cache:
+            if new_pfp_pos_cache != self.pfp_pos_cache or new_emoji_pos_cache != self.emoji_pos_cache or new_image_pos_cache != self.image_pos_cache:
                 self.pfp_pos_cache = new_pfp_pos_cache
                 self.emoji_pos_cache = new_emoji_pos_cache
+                self.image_pos_cache = new_image_pos_cache
                 self.dirty.add("chat")
                 self.on_chat_draw()
             if new_assist_pos_cache != self.assist_pos_cache:
@@ -417,6 +509,10 @@ class Extension:
                 image_path = self.get_pfp_path(*args)
                 width = height = max(6, self.cell_h * self.pfp_size // 6 * 6)
                 sixel_colors = self.sixel_colors_pfp
+            elif key[0] == "image":
+                img_url, img_name, width, height = args
+                image_path = self.app.discord.get_file(img_url, self.image_cache_path, file_name=img_name, cache=True, keepalive=True)
+                sixel_colors = self.sixel_colors_inline
             else:
                 image_path = self.app.discord.get_emoji(key[1], img_type="png", cache=os.path.join(peripherals.cache_path, "emoji"), keepalive=True)
                 large = key[0] == "emoji_large"

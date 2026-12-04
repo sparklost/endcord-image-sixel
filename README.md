@@ -18,13 +18,15 @@ Note that many options can significantly impact RAM and CPU usage.
 - `ext_image_sixel_emoji = True`  
     Toggle emoji drawing.
 - `ext_image_sixel_emoji_colors = 32`  
-    How many colors to use for drawing individual emoji picture. Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality.
+    How many colors to use for drawing individual emoji picture. Maximum is 256.  
+    Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality.
 - `ext_image_sixel_emoji_large = True`  
     Whether to draw large image emoji when message text only consists of image emoji and spaces.
 - `ext_image_sixel_pfp = True`  
     Toggle profile pictures drawing.
 - `ext_image_sixel_pfp_colors = 32`  
-    How many colors to use for drawing individual profile pictures. Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality. This option is more critical than for emoji because profile pictures are using 4x more space.
+    How many colors to use for drawing individual profile pictures. Maximum is 256. More critical than for emoji.  
+    Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality.
 - `ext_image_sixel_pfp_round = True`  
     Convert profile pictures to circular shape. Needs either endcord full or medium, or imagemagick or graphicsmagick installed.  
     After toggling this, delete `pfp-small` directory in endcord cache to apply this option.
@@ -41,6 +43,22 @@ Note that many options can significantly impact RAM and CPU usage.
     Same as above, but for `format_message_grouped`.
 - `ext_image_sixel_pfp_format_newline_shift = [2, 1]`
     Same as above but for `format_newline`.
+- `ext_image_sixel_inline = True`  
+    Toggle sixel inline media drawing. Note that this extension breaks builtin inline media.  
+- `ext_image_sixel_inline_colors = 32`  
+    How many colors to use for drawing individual profile pictures. Maximum is 256. Much more critical than for pfp.
+    Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality.
+- `inline_media = True`  
+    Toggle inline media drawing.
+- `inline_media_height = 14`  
+    Height of DISPLAYED image in chat. In number of characters.
+- `inline_media_download_size = 256`  
+    Height of DOWNLOADED image thumb for chat inline media. In pixels.
+- `max_media_cache_age = 7`  
+    How long to keep cached thumbs for inline images, in days. Set `0` to clear on each new run.
+- `media_font_aspect_ratio = None`  
+    Aspect ratio of character height / width. It is automatically detected, but if its wrong, set it here to float value eg `2.25`.
+
 
 ## Disclaimer
 > [!WARNING]
