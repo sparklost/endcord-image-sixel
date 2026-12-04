@@ -163,18 +163,18 @@ class Extension:
     def shift_formats(self):
         """Make room for pfp in message formats, returns pfp height in rows"""
         app = self.app
-        message_shift = app.config.get("ext_image_pfp_format_message_shift", (0, 5))
+        message_shift = app.config.get("ext_image_sixel_pfp_format_message_shift", (0, 5))
         format_message = app.config["format_message"]
         app.formatter.format_message = format_message[:message_shift[0]] + (" " * message_shift[1]) + format_message[message_shift[0]:]
         app.formatter.color_message = formatter.shift_formats(app.formatter.color_message, message_shift[0], message_shift[1])
         app.formatter.color_mention_message = formatter.shift_formats(app.formatter.color_mention_message, message_shift[0], message_shift[1])
         if "\n" in app.formatter.format_message:
-            grouped_shift = app.config.get("ext_image_pfp_format_message_grouped_shift", (2, 1))
+            grouped_shift = app.config.get("ext_image_sixel_pfp_format_message_grouped_shift", (2, 1))
             format_message_grouped = app.config["format_message_grouped"]
             app.formatter.format_message_grouped = format_message_grouped[:grouped_shift[0]] + (" " * grouped_shift[1]) + format_message_grouped[grouped_shift[0]:]
             app.formatter.color_message_grouped = formatter.shift_formats(app.formatter.color_message_grouped, grouped_shift[0], grouped_shift[1])
             app.formatter.color_mention_message_grouped = formatter.shift_formats(app.formatter.color_mention_message_grouped, grouped_shift[0], grouped_shift[1])
-            newline_shift = app.config.get("ext_image_pfp_format_newline_shift", (2, 1))
+            newline_shift = app.config.get("ext_image_sixel_pfp_format_newline_shift", (2, 1))
             format_newline = app.config["format_newline"]
             app.formatter.format_newline = format_newline[:newline_shift[0]] + (" " * newline_shift[1]) + format_newline[newline_shift[0]:]
             app.formatter.color_newline = formatter.shift_formats(app.formatter.color_newline, newline_shift[0], newline_shift[1])
