@@ -384,12 +384,13 @@ class Extension:
                     continue
 
                 # pfp
-                user_id, avatar_id = self.get_message_user(line_map)
-                if user_id:
-                    key = ("pfp", avatar_id or user_id)
-                    self.request_image(key, user_id, avatar_id)
-                    visible.add(key)
-                    new_pfp_pos_cache.append((rel_y, key))
+                if self.enable_pfp:
+                    user_id, avatar_id = self.get_message_user(line_map)
+                    if user_id:
+                        key = ("pfp", avatar_id or user_id)
+                        self.request_image(key, user_id, avatar_id)
+                        visible.add(key)
+                        new_pfp_pos_cache.append((rel_y, key))
 
                 # emoji in chat
                 if not self.enable_emoji:
