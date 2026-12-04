@@ -19,6 +19,8 @@ Note that many options can significantly impact RAM and CPU usage.
     Toggle emoji drawing.
 - `ext_image_sixel_emoji_colors = 32`  
     How many colors to use for drawing individual emoji picture. Higher values may cause lag and flickering when there are many pictures. Lower values will reduce picture quality.
+- `ext_image_sixel_emoji_large = True`  
+    Whether to draw large image emoji when message text only consists of image emoji and spaces.
 - `ext_image_sixel_pfp = True`  
     Toggle profile pictures drawing.
 - `ext_image_sixel_pfp_colors = 32`  

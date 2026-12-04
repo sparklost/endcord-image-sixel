@@ -7,7 +7,7 @@ import threading
 from endcord import formatter, peripherals, terminal_utils, tui, utils
 
 EXT_NAME = "Image Sixel"
-EXT_VERSION = "0.1.0"
+EXT_VERSION = "0.1.1"
 EXT_ENDCORD_VERSION = "1.6.0"
 EXT_DESCRIPTION = "An extension that adds drawing rounded profile pictures and custom discord emoji in the chat using sixel protocol"
 EXT_SOURCE = "https://github.com/sparklost/endcord-image-sixel"
@@ -92,9 +92,11 @@ class Extension:
         self.post_one_reaction_len = len(self.app.config["format_one_reaction"].split("%reaction")[-1])
         self.enable_emoji = self.app.config.get("ext_image_sixel_emoji", True)
         self.sixel_colors_emoji = min(self.app.config.get("ext_image_sixel_emoji_colors", 32), 256)
+        self.large_emoji = self.app.config.get("ext_image_sixel_emoji_large", True)
         if self.enable_emoji:
             self.app.placeholder_emoji = True
             self.app.formatter.placeholder_emoji = "  "
+            self.app.formatter.large_emoji = self.large_emoji
 
         # pfp
         self.enable_pfp = self.app.config.get("ext_image_sixel_pfp", True)
@@ -257,7 +259,9 @@ class Extension:
             if only and key != only:
                 continue
             abs_y = chat_h - (rel_y - self.tui.chat_index - self.tui.have_title - subtitle_line + 1)
-            if abs_y <= subtitle_line or abs_y > chat_h + self.tui.have_title + subtitle_line - 1:
+            emoji_h = 2 if key[0] == "emoji_large" else 1
+            # sixel cant be cropped, so partially visible large emoji is not drawn
+            if abs_y <= subtitle_line or abs_y + emoji_h - 1 > chat_h + self.tui.have_title + subtitle_line - 1:
                 continue
             self.draw_sixel(key, chat_x + rel_x, abs_y)
         for rel_y, key in self.pfp_pos_cache:
@@ -360,11 +364,13 @@ class Extension:
                     if line_map[3]:
                         _, rel_x, emoji_id = emoji
                         rel_x -= 1 + self.post_one_reaction_len
+                        large = False
                     else:
-                        rel_x, _, emoji_id = emoji
+                        rel_x, end_x, emoji_id = emoji
+                        large = self.large_emoji and end_x - rel_x == 4   # upper row of large emoji
                     if not emoji_id or rel_x >= chat_w - 1 or len(emoji_id) < 5:
                         continue
-                    key = ("emoji", emoji_id)
+                    key = ("emoji_large" if large else "emoji", emoji_id)
                     self.request_image(key)
                     visible.add(key)
                     new_emoji_pos_cache.append((rel_y, rel_x, key))
@@ -413,8 +419,9 @@ class Extension:
                 sixel_colors = self.sixel_colors_pfp
             else:
                 image_path = self.app.discord.get_emoji(key[1], img_type="png", cache=os.path.join(peripherals.cache_path, "emoji"), keepalive=True)
-                width = self.cell_w * 2
-                height = self.cell_h
+                large = key[0] == "emoji_large"
+                width = self.cell_w * (4 if large else 2)
+                height = self.cell_h * (2 if large else 1)
                 sixel_colors = self.sixel_colors_emoji
 
             if not image_path:
